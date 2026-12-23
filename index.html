@@ -208,7 +208,8 @@ ul.plain li{display:flex;align-items:center;gap:10px;padding:5px 0}
     <div class="chips" id="allergens"></div>
     <div style="margin-top:12px;max-width:520px">
       <label for="custom">Свои (через запятую)</label>
-      <input type="text" id="custom" placeholder="Например: киви, ананас">
+      <input type="text" id="custom" placeholder="Например: киви, ананас" aria-describedby="customnote">
+      <p class="status" id="customnote" role="status" style="margin-top:8px"></p>
     </div>
     <p class="status" style="margin-top:8px">Рецепты с этими продуктами не показываются. Состав магазинных продуктов (колбаса, соусы, хлеб) бывает разным: при тяжёлой аллергии проверяй этикетки и состав сам.</p>
   </section>
@@ -1868,7 +1869,9 @@ const WHERE = { "Плита": "на плите", "Духовка": "в духо�
 // своя аллергия закрывает и продукты, куда это обычно входит
 const MIXED = ["фарш", "колбаса", "сосиски", "ветчина", "печень"];
 const INSIDE = [[/^(помидор|томат)/, ["помидоры", "томаты в банке", "томатная паста", "кетчуп"]], [/^(куриц|курин|птиц)/, ["курица", ...MIXED]], [/^птиц/, ["индейка", "утка"]], [/^(свин|сало)/, ["свинина", "бекон", ...MIXED]], [/^(говя|теля)/, ["говядина", ...MIXED]],
-  [/^(красное )?мяс/, ["курица", "индейка", "утка", "говядина", "свинина", "баранина", "бекон", ...MIXED]], [/^бобов/, ["фасоль", "стручковая фасоль", "нут", "чечевица", "горох", "горошек", "маш", "тофу", "соевый соус", "мисо", "кочудян", "арахис", "арахисовая паста"]], [/^дрожж/, ["дрожжевое тесто", "хлеб", "лаваш"]]];
+  [/^(красное )?мяс/, ["курица", "индейка", "утка", "говядина", "свинина", "баранина", "бекон", ...MIXED]], [/^бобов/, ["фасоль", "стручковая фасоль", "нут", "чечевица", "горох", "горошек", "маш", "тофу", "соевый соус", "мисо", "кочудян", "арахис", "арахисовая паста"]], [/^дрожж/, ["дрожжевое тесто", "хлеб", "лаваш"]],
+  [/^чеснок|^чесноч/, ["чеснок", "песто", "кимчи", "кочудян", "кетчуп", "колбаса", "сосиски"]], [/^(перец|перц|паприк|чили)/, ["болгарский перец", "чили", "паприка", "кочудян", "кимчи", "карри"]], [/^капуст/, ["капуста", "кимчи", "брокколи"]], [/^базилик/, ["базилик", "песто"]], [/^кориандр|^кинз/, ["кинза", "кориандр", "карри", "хмели-сунели"]],
+  [/^куркум/, ["куркума", "карри"]], [/^имбир/, ["имбирь", "кимчи", "карри"]], [/^кукуруз/, ["кукуруза", "полента", "кукурузная мука", "крахмал"]], [/^(картоф|картош)/, ["картофель", "крахмал"]], [/^виноград/, ["изюм", "уксус"]], [/^уксус/, ["уксус", "кетчуп", "майонез", "горчица", "солёные огурцы"]], [/^сахар/, ["сахар", "сгущёнка", "варенье", "шоколад", "мороженое", "кетчуп"]]];
 const isBasic = (n) => (BASIC.test(n) && n !== "перец") || (/масл/.test(n) && /растит|подсолн|олив|кукуруз/.test(n));
 function resolve(text) {
   const words = norm(text).split(/[^а-я]+/).filter(Boolean);
@@ -2085,20 +2088,37 @@ function dishNode(meal, d, extra) {
     el("div", { class: "body" }, ings, el("ol", {}, d.steps.map((s) => el("li", {}, s)))));
 }
 
+// разбирает поле «Свои»: какие продукты и группы закрыть
+function ownAllergy(text) {
+  const own = text.toLowerCase().split(/[,;.\n]|\sи\s/).map((s) => s.trim()).filter((s) => s.length > 2);
+  const words = own.flatMap((w) => norm(w).split(/[^а-я]+/)).filter((w) => w.length > 2);
+  const stems = own.map((w) => w.slice(0, Math.max(4, w.length - 2)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const tags = new Set(Object.keys(ALLERGENS).filter((a) => own.some((w) => norm(a).startsWith(norm(w).slice(0, 4)) || wordRe(ALLERGENS[a]).test(w))));
+  const banned = new Set([...[...own, ...words].map(resolve).filter(Boolean), ...INSIDE.flatMap(([re, keys]) => (words.some((w) => re.test(w)) ? keys : []))]);
+  return { own, stems, tags, banned, customRe: stems.length ? wordRe(stems) : /$^/ };
+}
+function showOwn() {
+  const hit = (text) => { const o = ownAllergy(text); return [...ING.values()].filter((i) => i.tags.some((t) => o.tags.has(t)) || o.banned.has(i.key) || o.customRe.test(i.name)); };
+  const closed = hit(state.custom), unknown = ownAllergy(state.custom).own.filter((w) => !hit(w).length);
+  $("#customnote").textContent = (closed.length ? `Не покажу рецепты, где есть: ${closed.map(shortName).join(", ")}.` : "")
+    + (unknown.length ? ` Не нашёл в списке продуктов: ${unknown.join(", ")}. Это слово проверяется только в названиях.` : "");
+}
+$("#custom").addEventListener("input", showOwn);
+showOwn();
+// подобранное раньше могло не учитывать новую аллергию или технику
+for (const id of ["#custom", "#allergens", "#tools"]) $(id).addEventListener("input", () => { hasResult = false; $("#genstatus").textContent = ""; });
+
 function makeCtx() {
   const pantryMap = new Map();
   for (const p of readPantry()) {
     const o = pantryMap.get(p.name);
     if (o && o.unit === p.unit) o.qty += p.qty; else pantryMap.set(o ? `${p.name} (${p.unit})` : p.name, { ...p, name: o ? `${p.name} (${p.unit})` : p.name });
   }
-  const own = state.custom.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-  const stems = own.map((w) => w.slice(0, Math.max(4, w.length - 2)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const tags = new Set([...state.allergens, ...Object.keys(ALLERGENS).filter((a) => own.some((w) => norm(a).startsWith(norm(w).slice(0, 4)) || wordRe(ALLERGENS[a]).test(w)))]);
+  const { own, stems, tags, banned, customRe } = ownAllergy(state.custom);
+  for (const a of state.allergens) tags.add(a);
   const all = [...[...tags].flatMap((a) => ALLERGENS[a]), ...stems];
   const items = [...pantryMap.values()];
   const unknown = items.filter((p) => !p.ing && !isBasic(p.name)).map((p) => p.name), noPiece = items.filter((p) => p.noPiece).map((p) => p.name);
-  const customRe = stems.length ? wordRe(stems) : /$^/;
-  const banned = new Set([...own.map(resolve).filter(Boolean), ...INSIDE.flatMap(([re, keys]) => (own.some((w) => re.test(norm(w))) ? keys : []))]);
   const blocked = (key) => { const i = ING.get(key); return i.tags.some((t) => tags.has(t)) || banned.has(key) || customRe.test(i.name); };
   return {
     tools: [...state.tools], strict: $("#mode").value === "strict", pantryMap, tags,
