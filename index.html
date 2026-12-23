@@ -1902,6 +1902,7 @@ function recipeSteps(r, tool, names) {
   return steps;
 }
 
+const OPTIONAL = "по желанию, можно без";
 /* Проверяет рецепт на имеющихся продуктах. null = не подходит по технике или аллергии. */
 function tryRecipe(r, ctx) {
   const tool = r.tools.find((t) => t.need.every((n) => n === "Без нагрева" || ctx.tools.includes(n)));
@@ -1916,7 +1917,7 @@ function tryRecipe(r, ctx) {
     if (!have.length) { const s = (SUBS[key] || []).find((k) => !blocked(k) && items(k).length); if (s) { key = s; have = items(s); } }
     const info = ING.get(key), need = i.g * ctx.people;
     const label = info.name + (key !== i.key ? ` (вместо: ${ING.get(i.key).name})` : "");
-    if (i.opt && !have.length) { ings.push({ key, name: label, text: need ? grams(key, need) : "по вкусу", note: "по желанию, можно без" }); names.push(info.name + " (по желанию)"); continue; }
+    if (i.opt && !have.length) { ings.push({ key, name: label, text: need ? grams(key, need) : "по вкусу", note: OPTIONAL }); names.push(info.name + " (по желанию)"); continue; }
     let rest = need;
     for (const it of have) {
       const k = perUnit(it), use = Math.min(left.get(it.name) * k, rest);
@@ -2081,9 +2082,21 @@ ${rules}
 
 // аллергены, которые чаще всего дают тяжёлую реакцию
 const STRONG = ["Арахис", "Орехи", "Рыба", "Морепродукты", "Яйца", "Молоко", "Глютен", "Соя", "Кунжут", "Горчица", "Сельдерей"];
+// есть не у всех производителей
+const MAYBE = { "колбаса": ["Соя", "Молоко", "Глютен"], "сосиски": ["Соя", "Молоко", "Глютен"], "ветчина": ["Соя"], "шоколад": ["Молоко", "Соя"], "слоёное тесто": ["Молоко"], "крабовые палочки": ["Морепродукты", "Яйца", "Глютен", "Соя"], "кимчи": ["Рыба", "Морепродукты"], "карри": ["Горчица", "Сельдерей"] };
+// «твёрдый сыр (молоко)», «колбаса (возможно: соя, молоко)»; продукты по желанию, которых нет, не считаем
 function strongIn(d) {
-  const keys = d.ings.map((i) => ING.get(i.key || resolve(i.name)));
-  return STRONG.filter((a) => d.ings.some((i, n) => (keys[n] ? keys[n].tags.includes(a) : wordRe(ALLERGENS[a]).test(i.name))));
+  const out = new Set();
+  for (const i of d.ings) {
+    if (i.note === OPTIONAL) continue;
+    const ing = ING.get(i.key || resolve(i.name)), name = ing ? shortName(ing) : i.name;
+    const tags = STRONG.filter((a) => (ing ? ing.tags.includes(a) : wordRe(ALLERGENS[a]).test(i.name)));
+    if (!tags.length) continue;
+    const maybe = tags.filter((a) => ing && MAYBE[ing.key]?.includes(a)), sure = tags.filter((a) => !maybe.includes(a) && !norm(name).includes(norm(a)));
+    const why = [sure.join(", "), maybe.length ? `возможно: ${maybe.join(", ")}` : ""].filter(Boolean).join("; ").toLowerCase();
+    out.add(name + (why ? ` (${why})` : ""));
+  }
+  return [...out];
 }
 function dishNode(meal, d, extra) {
   const strong = strongIn(d);
@@ -2093,7 +2106,7 @@ function dishNode(meal, d, extra) {
     el("summary", {}, d.ings[0] ? icon(d.ings[0].key || resolve(d.ings[0].name), 40) : null, el("strong", {}, (meal ? meal + ": " : "") + d.name), el("span", { class: "tag" }, d.tool), d.cui ? el("span", { class: "tag" }, d.cui) : null, extra ? el("span", { class: "tag need" }, extra) : null,
       el("span", { class: "kbju" }, `на порцию: ${Math.round(d.kcal)} ккал · Б ${fmt(d.p)} · Ж ${fmt(d.f)} · У ${fmt(d.c)}`),
       el("span", { class: "dish-arrow", "aria-hidden": "true" }, "›")),
-    el("div", { class: "body" }, strong.length ? el("p", { class: "warn" }, el("strong", {}, `Возможна сильная аллергия: ${strong.join(", ").toLowerCase()}. `), "Прежде чем употреблять продукт, стоит проверить этикетку.") : null, ings, el("ol", {}, d.steps.map((s) => el("li", {}, s)))));
+    el("div", { class: "body" }, strong.length ? el("p", { class: "warn" }, el("strong", {}, `Возможна сильная аллергия на: ${strong.join(", ")}. `), "Прежде чем употреблять продукт, стоит проверить этикетку.") : null, ings, el("ol", {}, d.steps.map((s) => el("li", {}, s)))));
 }
 
 // разбирает поле «Свои»: какие продукты и группы закрыть
