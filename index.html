@@ -164,6 +164,7 @@ ul.plain li{display:flex;align-items:center;gap:10px;padding:5px 0}
   .tile{padding:14px 4px 16px;border-radius:26px;letter-spacing:0}
 }
 @media(prefers-reduced-motion:reduce){*,::before,::after{transition:none!important;animation:none!important}}
+.warn{margin:0 0 12px;padding:10px 14px;border:2px solid #7a6200;border-radius:12px;background:#2f2a12;color:#ffe071;font-size:.95rem}
 </style>
 </head>
 <body>
@@ -2078,14 +2079,21 @@ ${rules}
   return { fail: last.join("; ") };
 }
 
+// аллергены, которые чаще всего дают тяжёлую реакцию
+const STRONG = ["Арахис", "Орехи", "Рыба", "Морепродукты", "Яйца", "Молоко", "Глютен", "Соя", "Кунжут", "Горчица", "Сельдерей"];
+function strongIn(d) {
+  const keys = d.ings.map((i) => ING.get(i.key || resolve(i.name)));
+  return STRONG.filter((a) => d.ings.some((i, n) => (keys[n] ? keys[n].tags.includes(a) : wordRe(ALLERGENS[a]).test(i.name))));
+}
 function dishNode(meal, d, extra) {
+  const strong = strongIn(d);
   const ings = el("table", {}, el("tbody", {}, d.ings.map((i) =>
     el("tr", {}, el("td", {}, icon(i.key || resolve(i.name), 30), i.name), el("td", {}, i.text || `${fmt(i.amount)} ${i.unit}`), el("td", {}, i.note ? i.note : i.short ? `докупить ${fmt(i.short)} ${i.unit}` : i.basic ? "всегда есть" : "есть")))));
   return el("details", { class: "dish" },
     el("summary", {}, d.ings[0] ? icon(d.ings[0].key || resolve(d.ings[0].name), 40) : null, el("strong", {}, (meal ? meal + ": " : "") + d.name), el("span", { class: "tag" }, d.tool), d.cui ? el("span", { class: "tag" }, d.cui) : null, extra ? el("span", { class: "tag need" }, extra) : null,
       el("span", { class: "kbju" }, `на порцию: ${Math.round(d.kcal)} ккал · Б ${fmt(d.p)} · Ж ${fmt(d.f)} · У ${fmt(d.c)}`),
       el("span", { class: "dish-arrow", "aria-hidden": "true" }, "›")),
-    el("div", { class: "body" }, ings, el("ol", {}, d.steps.map((s) => el("li", {}, s)))));
+    el("div", { class: "body" }, strong.length ? el("p", { class: "warn" }, el("strong", {}, `Возможна сильная аллергия: ${strong.join(", ").toLowerCase()}. `), "Прежде чем употреблять продукт, стоит проверить этикетку.") : null, ings, el("ol", {}, d.steps.map((s) => el("li", {}, s)))));
 }
 
 // разбирает поле «Свои»: какие продукты и группы закрыть
